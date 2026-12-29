@@ -21,7 +21,10 @@ export function AnimatedSplashOverlay() {
   return (
     <View style={styles.splashOverlay}>
       <View style={styles.brandMark}>
-        <Text style={styles.brandIcon}>🛒</Text>
+        <Image
+          source={require('@/assets/images/splash-icon.png')}
+          style={styles.brandIcon}
+        />
       </View>
       <Text style={styles.brandName}>Shopping Track</Text>
     </View>
@@ -124,7 +127,8 @@ const styles = StyleSheet.create({
     marginBottom: 24,
   },
   brandIcon: {
-    fontSize: 58,
+    height: 76,
+    width: 76,
   },
   brandName: {
     color: '#173B2A',
