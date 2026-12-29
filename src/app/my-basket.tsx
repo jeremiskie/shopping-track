@@ -1,8 +1,10 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import * as Print from 'expo-print';
+import * as Sharing from 'expo-sharing';
 
-import { useBaskets } from '@/context/basket-context';
+import { useBaskets, type Basket } from '@/context/basket-context';
 
 function getQuantity(value: string) {
   const quantity = Number.parseInt(value, 10);
@@ -18,9 +20,87 @@ function formatPeso(amount: number) {
   return `₱${amount.toFixed(2)}`;
 }
 
+function formatDateTime(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? 'Date & time unavailable' : date.toLocaleString();
+}
+
+function escapeHtml(value: string) {
+  return value.replace(/[&<>"']/g, (character) => {
+    const entities: Record<string, string> = {
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;',
+    };
+    return entities[character];
+  });
+}
+
+function createReceiptHtml(basket: Basket) {
+  const dateTime = formatDateTime(basket.createdAt);
+  const total = basket.items.reduce(
+    (sum, item) => sum + getUnitPrice(item.price) * getQuantity(item.quantity),
+    0
+  );
+  const rows = basket.items
+    .map((item) => {
+      const quantity = getQuantity(item.quantity);
+      const unitPrice = getUnitPrice(item.price);
+      const size = item.size
+        ? item.sizeCategory === 'clothing'
+          ? `Size ${item.size}`
+          : `${item.size} ${item.unit}`
+        : '—';
+
+      return `
+        <tr>
+          <td>${escapeHtml(item.product)}</td>
+          <td>${quantity}</td>
+          <td>${escapeHtml(size)}</td>
+          <td>${item.price ? formatPeso(unitPrice) : '—'}</td>
+          <td>${item.price ? formatPeso(unitPrice * quantity) : '—'}</td>
+        </tr>`;
+    })
+    .join('');
+
+  return `<!doctype html>
+    <html>
+      <head>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <style>
+          body { color: #173B2A; font: 14px Arial, sans-serif; margin: 32px; }
+          h1 { font-size: 24px; margin: 0 0 6px; }
+          .muted { color: #668075; margin: 0 0 24px; }
+          table { border-collapse: collapse; width: 100%; }
+          th, td { border-bottom: 1px solid #DCE9E1; padding: 10px 6px; text-align: left; }
+          th { color: #668075; font-size: 12px; }
+          .amount { text-align: right; white-space: nowrap; }
+          .total { border-top: 2px solid #173B2A; font-size: 18px; font-weight: bold; margin-top: 18px; padding-top: 14px; text-align: right; }
+        </style>
+      </head>
+      <body>
+        <h1>Shopping Track - Basket ${basket.id}</h1>
+        <p class="muted">Date &amp; Time: ${escapeHtml(dateTime)}</p>
+        <table>
+          <thead>
+            <tr><th>Product</th><th>Qty</th><th>Size</th><th>Each</th><th class="amount">Amount</th></tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+        <p class="total">Total: ${formatPeso(total)}</p>
+      </body>
+    </html>`;
+}
+
 export default function MyBasketScreen() {
   const { baskets, isReady, storageError } = useBaskets();
   const [expandedBasketIds, setExpandedBasketIds] = useState<Set<number>>(() => new Set());
+  const [printingBasketId, setPrintingBasketId] = useState<number | null>(null);
+  const [receiptError, setReceiptError] = useState<{ basketId: number; message: string } | null>(
+    null
+  );
 
   const toggleBasket = (id: number) => {
     setExpandedBasketIds((current) => {
@@ -29,6 +109,41 @@ export default function MyBasketScreen() {
       else next.add(id);
       return next;
     });
+  };
+
+  const printReceipt = async (basket: Basket) => {
+    setPrintingBasketId(basket.id);
+    setReceiptError(null);
+
+    try {
+      const html = createReceiptHtml(basket);
+      if (Platform.OS === 'web') {
+        const printWindow = window.open('', '_blank');
+        if (!printWindow) {
+          throw new Error('Allow pop-ups in your browser to print the receipt.');
+        }
+        printWindow.document.open();
+        printWindow.document.write(html);
+        printWindow.document.close();
+        printWindow.focus();
+        printWindow.print();
+        return;
+      }
+
+      const { uri } = await Print.printToFileAsync({ html });
+      await Sharing.shareAsync(uri, {
+        dialogTitle: `Basket ${basket.id} receipt`,
+        mimeType: 'application/pdf',
+        UTI: '.pdf',
+      });
+    } catch (error) {
+      setReceiptError({
+        basketId: basket.id,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      setPrintingBasketId(null);
+    }
   };
 
   return (
@@ -81,6 +196,10 @@ export default function MyBasketScreen() {
 
                   {isExpanded && (
                     <View style={styles.details}>
+                      <View style={styles.dateRow}>
+                        <Text style={styles.dateLabel}>{'Date & Time'}</Text>
+                        <Text style={styles.dateValue}>{formatDateTime(basket.createdAt)}</Text>
+                      </View>
                       {basket.items.length === 0 ? (
                         <Text style={styles.noProducts}>No products in this basket yet</Text>
                       ) : (
@@ -115,6 +234,26 @@ export default function MyBasketScreen() {
                         <Text style={styles.totalRowLabel}>Basket total</Text>
                         <Text style={styles.totalRowAmount}>{formatPeso(total)}</Text>
                       </View>
+                      {basket.items.length > 0 && (
+                        <Pressable
+                          accessibilityRole="button"
+                          disabled={printingBasketId !== null}
+                          onPress={() => void printReceipt(basket)}
+                          style={({ pressed }) => [
+                            styles.printButton,
+                            pressed && styles.pressed,
+                            printingBasketId !== null && styles.disabledButton,
+                          ]}>
+                          <Text style={styles.printButtonText}>
+                            {printingBasketId === basket.id
+                              ? 'Preparing receipt...'
+                              : 'Print this basket receipt'}
+                          </Text>
+                        </Pressable>
+                      )}
+                      {receiptError?.basketId === basket.id && (
+                        <Text style={styles.receiptError}>{receiptError.message}</Text>
+                      )}
                     </View>
                   )}
                 </View>
@@ -235,6 +374,24 @@ const styles = StyleSheet.create({
     fontSize: 14,
     paddingVertical: 16,
   },
+  dateRow: {
+    borderBottomColor: '#EDF2EF',
+    borderBottomWidth: 1,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingVertical: 12,
+  },
+  dateLabel: {
+    color: '#668075',
+    fontSize: 13,
+  },
+  dateValue: {
+    color: '#173B2A',
+    flexShrink: 1,
+    fontSize: 13,
+    marginLeft: 12,
+    textAlign: 'right',
+  },
   productRow: {
     alignItems: 'center',
     borderBottomColor: '#EDF2EF',
@@ -277,5 +434,25 @@ const styles = StyleSheet.create({
     color: '#2E7D50',
     fontSize: 17,
     fontWeight: '800',
+  },
+  printButton: {
+    alignItems: 'center',
+    backgroundColor: '#2E7D50',
+    borderRadius: 10,
+    marginBottom: 14,
+    paddingVertical: 13,
+  },
+  disabledButton: {
+    opacity: 0.6,
+  },
+  printButtonText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  receiptError: {
+    color: '#B42318',
+    fontSize: 13,
+    marginBottom: 12,
   },
 });

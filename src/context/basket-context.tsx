@@ -22,6 +22,7 @@ export type Basket = {
   size: string;
   unit: string;
   sizeCategory: SizeCategory;
+  createdAt: string;
   items: BasketItem[];
 };
 
@@ -38,6 +39,7 @@ type BasketRow = {
   size: string;
   unit: string;
   size_category: string;
+  created_at: string;
 };
 
 type BasketItemRow = BasketRow & {
@@ -85,7 +87,7 @@ export function BasketProvider({ children }: { children: ReactNode }) {
 
     const loadBaskets = async () => {
       const basketRows = await db.getAllAsync<BasketRow>(
-        'SELECT id, sort_order, product, price, quantity, size, unit, size_category FROM baskets ORDER BY sort_order, id'
+        'SELECT id, sort_order, product, price, quantity, size, unit, size_category, created_at FROM baskets ORDER BY sort_order, id'
       );
       const itemRows = await db.getAllAsync<BasketItemRow>(
         'SELECT id, basket_id, sort_order, product, price, quantity, size, unit, size_category FROM basket_items ORDER BY basket_id, sort_order, id'
@@ -116,6 +118,7 @@ export function BasketProvider({ children }: { children: ReactNode }) {
           size: row.size,
           unit: row.unit,
           sizeCategory: toSizeCategory(row.size_category),
+          createdAt: row.created_at,
           items: itemsByBasketId.get(row.id) ?? [],
         })),
       };
@@ -155,11 +158,13 @@ export function BasketProvider({ children }: { children: ReactNode }) {
   const addBasket = () => {
     enqueueWrite(async () => {
       const current = stateRef.current;
+      const createdAt = new Date().toISOString();
       const result = await db.runAsync(
-        'INSERT INTO baskets (sort_order, unit, size_category) VALUES (?, ?, ?)',
+        'INSERT INTO baskets (sort_order, unit, size_category, created_at) VALUES (?, ?, ?, ?)',
         current.baskets.length,
         'ml',
-        'food'
+        'food',
+        createdAt
       );
       const basket: Basket = {
         id: result.lastInsertRowId,
@@ -170,6 +175,7 @@ export function BasketProvider({ children }: { children: ReactNode }) {
         size: '',
         unit: 'ml',
         sizeCategory: 'food',
+        createdAt,
         items: [],
       };
 

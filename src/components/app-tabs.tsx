@@ -37,7 +37,11 @@ function CustomTabBar({ state, descriptors }: CustomTabBarProps) {
         const { options } = descriptors[route.key];
 
         const onPress = () => {
-          if (!focused) router.navigate(route.name === 'index' ? '/' : '/my-basket');
+          if (!focused) {
+            const href =
+              route.name === 'index' ? '/' : route.name === 'notes' ? '/notes' : '/my-basket';
+            router.navigate(href);
+          }
         };
 
         return (
@@ -53,7 +57,7 @@ function CustomTabBar({ state, descriptors }: CustomTabBarProps) {
               pressed && styles.tabButtonPressed,
             ]}>
             <Text style={[styles.tabIcon, focused && styles.tabIconActive]}>
-              {route.name === 'my-basket' ? '▤' : '⌂'}
+              {route.name === 'my-basket' ? '▤' : route.name === 'notes' ? '✎' : '⌂'}
             </Text>
             <Text style={[styles.tabLabel, focused && styles.tabLabelActive]}>
               {typeof options.title === 'string' ? options.title : 'Home'}
@@ -74,6 +78,7 @@ export default function AppTabs() {
       screenOptions={{ headerShown: false, tabBarHideOnKeyboard: true }}>
       <Tabs.Screen name="index" options={{ title: 'Home' }} />
       <Tabs.Screen name="my-basket" options={{ title: 'My Basket' }} />
+      <Tabs.Screen name="notes" options={{ title: 'Notes' }} />
       <Tabs.Screen name="explore" options={{ href: null }} />
     </Tabs>
   );
