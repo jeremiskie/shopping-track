@@ -122,6 +122,9 @@ export function NotesProvider({ children }: { children: ReactNode }) {
     enqueueWrite(async () => {
       const current = stateRef.current;
       const updatedAt = new Date().toISOString();
+      if (current.notes.length === 0) {
+        await db.runAsync("DELETE FROM sqlite_sequence WHERE name = 'notes'");
+      }
       const result = await db.runAsync(
         'INSERT INTO notes (sort_order, updated_at) VALUES (?, ?)',
         current.notes.length,
@@ -155,6 +158,9 @@ export function NotesProvider({ children }: { children: ReactNode }) {
       const notes = stateRef.current.notes.filter((note) => note.id !== id);
       await db.withTransactionAsync(async () => {
         await db.runAsync('DELETE FROM notes WHERE id = ?', id);
+        if (notes.length === 0) {
+          await db.runAsync("DELETE FROM sqlite_sequence WHERE name = 'notes'");
+        }
         for (let index = 0; index < notes.length; index += 1) {
           await db.runAsync('UPDATE notes SET sort_order = ? WHERE id = ?', index, notes[index].id);
         }

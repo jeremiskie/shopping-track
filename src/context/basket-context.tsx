@@ -165,6 +165,9 @@ export function BasketProvider({ children }: { children: ReactNode }) {
     enqueueWrite(async () => {
       const current = stateRef.current;
       const createdAt = new Date().toISOString();
+      if (current.baskets.length === 0) {
+        await db.runAsync("DELETE FROM sqlite_sequence WHERE name = 'baskets'");
+      }
       const result = await db.runAsync(
         'INSERT INTO baskets (sort_order, unit, size_category, created_at) VALUES (?, ?, ?, ?)',
         current.baskets.length,
@@ -207,6 +210,9 @@ export function BasketProvider({ children }: { children: ReactNode }) {
       const baskets = current.baskets.filter((basket) => basket.id !== id);
       await db.withTransactionAsync(async () => {
         await db.runAsync('DELETE FROM baskets WHERE id = ?', id);
+        if (baskets.length === 0) {
+          await db.runAsync("DELETE FROM sqlite_sequence WHERE name = 'baskets'");
+        }
         for (let index = 0; index < baskets.length; index += 1) {
           await db.runAsync('UPDATE baskets SET sort_order = ? WHERE id = ?', index, baskets[index].id);
         }
