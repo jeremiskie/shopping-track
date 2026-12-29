@@ -239,7 +239,7 @@ export default function EditableNoteCard({
                     <>
                       <View style={styles.itemContentContainer}>
                         <Text style={styles.itemContent}>{item.content}</Text>
-                        {item.quantity && (
+                        {item.quantity.length > 0 && (
                           <Text style={styles.itemQuantity}>Qty {item.quantity}</Text>
                         )}
                       </View>

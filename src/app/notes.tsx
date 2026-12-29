@@ -72,7 +72,7 @@ export default function NotesScreen() {
                         note.items.map((item) => (
                           <View key={item.id} style={styles.productRow}>
                             <Text style={styles.productName}>{item.content}</Text>
-                            {item.quantity && (
+                            {item.quantity.length > 0 && (
                               <Text style={styles.productQuantity}>Qty {item.quantity}</Text>
                             )}
                           </View>
