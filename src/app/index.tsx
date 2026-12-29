@@ -12,8 +12,9 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import EditableBasketItem from '@/components/editable-basket-item';
 import EditableNoteCard from '@/components/editable-note-card';
-import { useBaskets, type Basket } from '@/context/basket-context';
+import { useBaskets, type Basket, type BasketItemUpdate } from '@/context/basket-context';
 import { useNotes } from '@/context/notes-context';
 
 type BasketCardProps = {
@@ -30,6 +31,7 @@ type BasketCardProps = {
     value: string
   ) => void;
   onAddItem: (id: number) => void;
+  onUpdateItem: (basketId: number, itemId: number, updates: BasketItemUpdate) => void;
   onRemoveItem: (basketId: number, itemId: number) => void;
 };
 
@@ -43,6 +45,7 @@ function BasketCard({
   onMove,
   onUpdate,
   onAddItem,
+  onUpdateItem,
   onRemoveItem,
 }: BasketCardProps) {
   const [sizeVisible, setSizeVisible] = useState(Boolean(basket.size));
@@ -247,27 +250,13 @@ function BasketCard({
           </Pressable>
 
           {basket.items.map((item) => (
-            <View key={item.id} style={styles.itemRow}>
-              <View style={styles.itemTextContainer}>
-                <Text style={styles.itemName}>{item.product}</Text>
-                <Text style={styles.itemMeta}>
-                  {item.quantity || '1'} ×
-                  {item.size
-                    ? item.sizeCategory === 'clothing'
-                      ? ` Size ${item.size}`
-                      : ` ${item.size} ${item.unit}`
-                    : ''}
-                  {item.price ? ` · ₱${item.price}` : ''}
-                </Text>
-              </View>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Remove ${item.product}`}
-                onPress={() => onRemoveItem(basket.id, item.id)}
-                style={styles.itemRemoveButton}>
-                <Text style={styles.itemRemoveText}>×</Text>
-              </Pressable>
-            </View>
+            <EditableBasketItem
+              key={item.id}
+              basketName={name}
+              item={item}
+              onUpdate={(updates) => onUpdateItem(basket.id, item.id, updates)}
+              onRemove={() => onRemoveItem(basket.id, item.id)}
+            />
           ))}
         </View>
       )}
@@ -284,6 +273,7 @@ export default function HomeScreen() {
     moveBasket,
     updateBasket,
     addItem,
+    updateItem,
     removeItem,
     isReady: basketsReady,
     storageError: basketStorageError,
@@ -328,31 +318,29 @@ export default function HomeScreen() {
             {isReady && storageError && (
               <Text style={styles.storageError}>{storageError}</Text>
             )}
-            <View style={styles.modeSwitchRow}>
-              <Text style={styles.modeLabel}>
-                Adding to {isBasketMode ? 'Basket' : 'Notes'}
-              </Text>
+            <View style={styles.addButtonRow}>
+              <Pressable
+                accessibilityRole="button"
+                disabled={!isReady}
+                onPress={isBasketMode ? addBasket : addNote}
+                style={({ pressed }) => [
+                  styles.addButton,
+                  pressed && styles.addButtonPressed,
+                  !isReady && styles.disabledButton,
+                ]}>
+                <Text style={styles.addButtonText}>{isBasketMode ? 'Basket' : 'Notes'}</Text>
+              </Pressable>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`Switch to ${isBasketMode ? 'Notes' : 'Basket'}`}
                 onPress={() => setMode(isBasketMode ? 'notes' : 'basket')}
-                style={({ pressed }) => [styles.modeSwitchButton, pressed && styles.addButtonPressed]}>
-                <Text style={styles.modeSwitchText}>
-                  Switch to {isBasketMode ? 'Notes' : 'Basket'}
-                </Text>
+                style={({ pressed }) => [
+                  styles.modeSwitchIconButton,
+                  pressed && styles.addButtonPressed,
+                ]}>
+                <Text style={styles.modeSwitchIcon}>⇄</Text>
               </Pressable>
             </View>
-            <Pressable
-              accessibilityRole="button"
-              disabled={!isReady}
-              onPress={isBasketMode ? addBasket : addNote}
-              style={({ pressed }) => [
-                styles.addButton,
-                pressed && styles.addButtonPressed,
-                !isReady && styles.disabledButton,
-              ]}>
-              <Text style={styles.addButtonText}>{isBasketMode ? 'Basket' : 'Notes'}</Text>
-            </Pressable>
 
             {isBasketMode && baskets.length > 0 && (
               <View style={styles.basketList}>
@@ -368,6 +356,7 @@ export default function HomeScreen() {
                     onMove={moveBasket}
                     onUpdate={updateBasket}
                     onAddItem={addItem}
+                    onUpdateItem={updateItem}
                     onRemoveItem={removeItem}
                   />
                 ))}
@@ -437,35 +426,34 @@ const styles = StyleSheet.create({
     marginBottom: 16,
     textAlign: 'center',
   },
-  modeSwitchRow: {
+  addButtonRow: {
     alignItems: 'center',
     alignSelf: 'stretch',
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 12,
+    justifyContent: 'center',
+    position: 'relative',
   },
-  modeLabel: {
-    color: '#668075',
-    fontSize: 14,
-    fontWeight: '600',
+  modeSwitchIconButton: {
+    alignItems: 'center',
+    backgroundColor: '#E9F7EE',
+    borderRadius: 18,
+    height: 36,
+    justifyContent: 'center',
+    left: '50%',
+    marginLeft: 80,
+    position: 'absolute',
+    width: 36,
   },
-  modeSwitchButton: {
-    borderColor: '#CAD8D0',
-    borderRadius: 10,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-  },
-  modeSwitchText: {
+  modeSwitchIcon: {
     color: '#2E7D50',
-    fontSize: 13,
+    fontSize: 20,
     fontWeight: '700',
   },
   addButton: {
+    alignItems: 'center',
     backgroundColor: '#2E7D50',
     borderRadius: 16,
-    paddingHorizontal: 36,
     paddingVertical: 16,
+    width: 144,
   },
   addButtonPressed: {
     opacity: 0.75,
@@ -663,35 +651,5 @@ const styles = StyleSheet.create({
   addItemButtonText: {
     color: '#2E7D50',
     fontWeight: '700',
-  },
-  itemRow: {
-    alignItems: 'center',
-    backgroundColor: '#F7FAF8',
-    borderRadius: 8,
-    flexDirection: 'row',
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  itemTextContainer: {
-    flex: 1,
-  },
-  itemName: {
-    color: '#173B2A',
-    fontWeight: '700',
-  },
-  itemMeta: {
-    color: '#668075',
-    fontSize: 12,
-    marginTop: 3,
-  },
-  itemRemoveButton: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: 36,
-    width: 36,
-  },
-  itemRemoveText: {
-    color: '#B42318',
-    fontSize: 24,
   },
 });

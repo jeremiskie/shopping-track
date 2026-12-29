@@ -13,6 +13,11 @@ export type BasketItem = {
   sizeCategory: SizeCategory;
 };
 
+export type BasketItemUpdate = Pick<
+  BasketItem,
+  'product' | 'price' | 'quantity' | 'size' | 'unit' | 'sizeCategory'
+>;
+
 export type Basket = {
   id: number;
   expanded: boolean;
@@ -60,6 +65,7 @@ type BasketContextValue = {
     value: string
   ) => void;
   addItem: (id: number) => void;
+  updateItem: (basketId: number, itemId: number, updates: BasketItemUpdate) => void;
   removeItem: (basketId: number, itemId: number) => void;
 };
 
@@ -305,6 +311,53 @@ export function BasketProvider({ children }: { children: ReactNode }) {
     });
   };
 
+  const updateItem = (
+    basketId: number,
+    itemId: number,
+    updates: BasketItemUpdate
+  ) => {
+    const product = updates.product.trim();
+    if (!product) return;
+
+    enqueueWrite(async () => {
+      const current = stateRef.current;
+      const basket = current.baskets.find((item) => item.id === basketId);
+      if (!basket?.items.some((item) => item.id === itemId)) return current;
+
+      const savedItem = {
+        ...updates,
+        product,
+        price: updates.price.trim(),
+        size: updates.size.trim(),
+      };
+      await db.runAsync(
+        'UPDATE basket_items SET product = ?, price = ?, quantity = ?, size = ?, unit = ?, size_category = ? WHERE id = ? AND basket_id = ?',
+        savedItem.product,
+        savedItem.price,
+        savedItem.quantity,
+        savedItem.size,
+        savedItem.unit,
+        savedItem.sizeCategory,
+        itemId,
+        basketId
+      );
+
+      return {
+        ...current,
+        baskets: current.baskets.map((currentBasket) =>
+          currentBasket.id === basketId
+            ? {
+                ...currentBasket,
+                items: currentBasket.items.map((item) =>
+                  item.id === itemId ? { ...item, ...savedItem } : item
+                ),
+              }
+            : currentBasket
+        ),
+      };
+    });
+  };
+
   const removeItem = (basketId: number, itemId: number) => {
     enqueueWrite(async () => {
       const current = stateRef.current;
@@ -345,6 +398,7 @@ export function BasketProvider({ children }: { children: ReactNode }) {
         moveBasket,
         updateBasket,
         addItem,
+        updateItem,
         removeItem,
       }}>
       {children}

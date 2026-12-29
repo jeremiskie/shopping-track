@@ -72,6 +72,9 @@ export default function NotesScreen() {
                         note.items.map((item) => (
                           <View key={item.id} style={styles.productRow}>
                             <Text style={styles.productName}>{item.content}</Text>
+                            {item.quantity && (
+                              <Text style={styles.productQuantity}>Qty {item.quantity}</Text>
+                            )}
                           </View>
                         ))
                       )}
@@ -196,13 +199,22 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
   },
   productRow: {
+    alignItems: 'center',
     borderBottomColor: '#EDF2EF',
     borderBottomWidth: 1,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 12,
     paddingVertical: 13,
   },
   productName: {
     color: '#173B2A',
+    flex: 1,
     fontSize: 15,
     fontWeight: '600',
+  },
+  productQuantity: {
+    color: '#668075',
+    fontSize: 13,
   },
 });

@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 export type NoteItem = {
   id: number;
   content: string;
+  quantity: string;
 };
 
 export type ShoppingNote = {
@@ -28,6 +29,7 @@ type NoteItemRow = {
   note_id: number;
   sort_order: number;
   content: string;
+  quantity: string;
 };
 
 type NotesContextValue = {
@@ -37,8 +39,8 @@ type NotesContextValue = {
   addNote: () => void;
   toggleNote: (id: number) => void;
   removeNote: (id: number) => void;
-  addNoteItem: (noteId: number, content: string) => void;
-  updateNoteItem: (noteId: number, itemId: number, content: string) => void;
+  addNoteItem: (noteId: number, content: string, quantity?: string) => void;
+  updateNoteItem: (noteId: number, itemId: number, content: string, quantity?: string) => void;
   removeNoteItem: (noteId: number, itemId: number) => void;
 };
 
@@ -65,13 +67,13 @@ export function NotesProvider({ children }: { children: ReactNode }) {
         'SELECT id, sort_order, updated_at FROM notes ORDER BY sort_order, id'
       );
       const itemRows = await db.getAllAsync<NoteItemRow>(
-        'SELECT id, note_id, sort_order, content FROM note_items ORDER BY note_id, sort_order, id'
+        'SELECT id, note_id, sort_order, content, quantity FROM note_items ORDER BY note_id, sort_order, id'
       );
       const itemsByNoteId = new Map<number, NoteItem[]>();
 
       itemRows.forEach((row) => {
         const items = itemsByNoteId.get(row.note_id) ?? [];
-        items.push({ id: row.id, content: row.content });
+        items.push({ id: row.id, content: row.content, quantity: row.quantity });
         itemsByNoteId.set(row.note_id, items);
       });
 
@@ -161,9 +163,10 @@ export function NotesProvider({ children }: { children: ReactNode }) {
     });
   };
 
-  const addNoteItem = (noteId: number, content: string) => {
+  const addNoteItem = (noteId: number, content: string, quantity = '') => {
     const trimmedContent = content.trim();
     if (!trimmedContent) return;
+    const trimmedQuantity = quantity.trim();
 
     enqueueWrite(async () => {
       const current = stateRef.current;
@@ -174,10 +177,11 @@ export function NotesProvider({ children }: { children: ReactNode }) {
       let itemId = 0;
       await db.withTransactionAsync(async () => {
         const result = await db.runAsync(
-          'INSERT INTO note_items (note_id, sort_order, content) VALUES (?, ?, ?)',
+          'INSERT INTO note_items (note_id, sort_order, content, quantity) VALUES (?, ?, ?, ?)',
           noteId,
           note.items.length,
-          trimmedContent
+          trimmedContent,
+          trimmedQuantity
         );
         itemId = result.lastInsertRowId;
         await db.runAsync('UPDATE notes SET updated_at = ? WHERE id = ?', updatedAt, noteId);
@@ -190,7 +194,10 @@ export function NotesProvider({ children }: { children: ReactNode }) {
             ? {
                 ...currentNote,
                 updatedAt,
-                items: [...currentNote.items, { id: itemId, content: trimmedContent }],
+                items: [
+                  ...currentNote.items,
+                  { id: itemId, content: trimmedContent, quantity: trimmedQuantity },
+                ],
               }
             : currentNote
         ),
@@ -198,9 +205,10 @@ export function NotesProvider({ children }: { children: ReactNode }) {
     });
   };
 
-  const updateNoteItem = (noteId: number, itemId: number, content: string) => {
+  const updateNoteItem = (noteId: number, itemId: number, content: string, quantity = '') => {
     const trimmedContent = content.trim();
     if (!trimmedContent) return;
+    const trimmedQuantity = quantity.trim();
 
     enqueueWrite(async () => {
       const current = stateRef.current;
@@ -210,8 +218,9 @@ export function NotesProvider({ children }: { children: ReactNode }) {
       const updatedAt = new Date().toISOString();
       await db.withTransactionAsync(async () => {
         await db.runAsync(
-          'UPDATE note_items SET content = ? WHERE id = ? AND note_id = ?',
+          'UPDATE note_items SET content = ?, quantity = ? WHERE id = ? AND note_id = ?',
           trimmedContent,
+          trimmedQuantity,
           itemId,
           noteId
         );
@@ -226,7 +235,9 @@ export function NotesProvider({ children }: { children: ReactNode }) {
                 ...currentNote,
                 updatedAt,
                 items: currentNote.items.map((item) =>
-                  item.id === itemId ? { ...item, content: trimmedContent } : item
+                  item.id === itemId
+                    ? { ...item, content: trimmedContent, quantity: trimmedQuantity }
+                    : item
                 ),
               }
             : currentNote

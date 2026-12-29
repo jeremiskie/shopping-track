@@ -1,6 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-const DATABASE_VERSION = 3;
+const DATABASE_VERSION = 4;
 
 export async function initializeBasketDatabase(db: SQLiteDatabase) {
   await db.execAsync('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
@@ -69,6 +69,12 @@ export async function initializeBasketDatabase(db: SQLiteDatabase) {
 
         CREATE INDEX note_items_parent_order
           ON note_items (note_id, sort_order);
+      `);
+    }
+
+    if (version.user_version < 4) {
+      await db.execAsync(`
+        ALTER TABLE note_items ADD COLUMN quantity TEXT NOT NULL DEFAULT '';
       `);
     }
 
