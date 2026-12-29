@@ -26,6 +26,9 @@ export default function AppTabs() {
           <TabTrigger name="my-basket" href="/my-basket" asChild>
             <TabButton>My Basket</TabButton>
           </TabTrigger>
+          <TabTrigger name="notes" href="/notes" asChild>
+            <TabButton>Notes</TabButton>
+          </TabTrigger>
         </CustomTabList>
       </TabList>
     </Tabs>

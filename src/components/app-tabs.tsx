@@ -8,7 +8,7 @@ type TabBarProps = NonNullable<ComponentProps<typeof Tabs>['tabBar']>;
 type TabBarInputProps = Parameters<TabBarProps>[0];
 type CustomTabBarProps = Pick<TabBarInputProps, 'state' | 'descriptors'>;
 
-function CustomTabBar({ state, descriptors }: CustomTabBarProps) {
+export function CustomTabBar({ state, descriptors }: CustomTabBarProps) {
   const insets = useSafeAreaInsets();
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const visibleRoutes = state.routes.filter((route) => route.name !== 'explore');

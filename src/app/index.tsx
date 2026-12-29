@@ -12,7 +12,9 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import EditableNoteCard from '@/components/editable-note-card';
 import { useBaskets, type Basket } from '@/context/basket-context';
+import { useNotes } from '@/context/notes-context';
 
 type BasketCardProps = {
   basket: Basket;
@@ -283,9 +285,24 @@ export default function HomeScreen() {
     updateBasket,
     addItem,
     removeItem,
-    isReady,
-    storageError,
+    isReady: basketsReady,
+    storageError: basketStorageError,
   } = useBaskets();
+  const {
+    notes,
+    addNote,
+    toggleNote,
+    removeNote,
+    addNoteItem,
+    updateNoteItem,
+    removeNoteItem,
+    isReady: notesReady,
+    storageError: notesStorageError,
+  } = useNotes();
+  const [mode, setMode] = useState<'basket' | 'notes'>('basket');
+  const isBasketMode = mode === 'basket';
+  const isReady = isBasketMode ? basketsReady : notesReady;
+  const storageError = isBasketMode ? basketStorageError : notesStorageError;
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
@@ -311,19 +328,33 @@ export default function HomeScreen() {
             {isReady && storageError && (
               <Text style={styles.storageError}>{storageError}</Text>
             )}
+            <View style={styles.modeSwitchRow}>
+              <Text style={styles.modeLabel}>
+                Adding to {isBasketMode ? 'Basket' : 'Notes'}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Switch to ${isBasketMode ? 'Notes' : 'Basket'}`}
+                onPress={() => setMode(isBasketMode ? 'notes' : 'basket')}
+                style={({ pressed }) => [styles.modeSwitchButton, pressed && styles.addButtonPressed]}>
+                <Text style={styles.modeSwitchText}>
+                  Switch to {isBasketMode ? 'Notes' : 'Basket'}
+                </Text>
+              </Pressable>
+            </View>
             <Pressable
               accessibilityRole="button"
               disabled={!isReady}
-              onPress={addBasket}
+              onPress={isBasketMode ? addBasket : addNote}
               style={({ pressed }) => [
                 styles.addButton,
                 pressed && styles.addButtonPressed,
                 !isReady && styles.disabledButton,
               ]}>
-              <Text style={styles.addButtonText}>Basket</Text>
+              <Text style={styles.addButtonText}>{isBasketMode ? 'Basket' : 'Notes'}</Text>
             </Pressable>
 
-            {baskets.length > 0 && (
+            {isBasketMode && baskets.length > 0 && (
               <View style={styles.basketList}>
                 {baskets.map((basket, index) => (
                   <BasketCard
@@ -338,6 +369,21 @@ export default function HomeScreen() {
                     onUpdate={updateBasket}
                     onAddItem={addItem}
                     onRemoveItem={removeItem}
+                  />
+                ))}
+              </View>
+            )}
+            {!isBasketMode && notes.length > 0 && (
+              <View style={styles.basketList}>
+                {notes.map((note) => (
+                  <EditableNoteCard
+                    key={note.id}
+                    note={note}
+                    onToggle={toggleNote}
+                    onRemove={removeNote}
+                    onAddItem={addNoteItem}
+                    onUpdateItem={updateNoteItem}
+                    onRemoveItem={removeNoteItem}
                   />
                 ))}
               </View>
@@ -390,6 +436,30 @@ const styles = StyleSheet.create({
     fontSize: 14,
     marginBottom: 16,
     textAlign: 'center',
+  },
+  modeSwitchRow: {
+    alignItems: 'center',
+    alignSelf: 'stretch',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  modeLabel: {
+    color: '#668075',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  modeSwitchButton: {
+    borderColor: '#CAD8D0',
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  modeSwitchText: {
+    color: '#2E7D50',
+    fontSize: 13,
+    fontWeight: '700',
   },
   addButton: {
     backgroundColor: '#2E7D50',
