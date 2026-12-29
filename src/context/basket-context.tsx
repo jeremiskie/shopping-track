@@ -241,6 +241,8 @@ export function BasketProvider({ children }: { children: ReactNode }) {
   };
 
   const updateBasket: BasketContextValue['updateBasket'] = (id, field, value) => {
+    if (!isReady) return;
+
     const columns = {
       product: 'product',
       price: 'price',
@@ -250,14 +252,18 @@ export function BasketProvider({ children }: { children: ReactNode }) {
       sizeCategory: 'size_category',
     } as const;
 
+    const nextState: BasketState = {
+      ...stateRef.current,
+      baskets: stateRef.current.baskets.map((basket) =>
+        basket.id === id ? { ...basket, [field]: value } : basket
+      ),
+    };
+    stateRef.current = nextState;
+    setState(nextState);
+
     enqueueWrite(async () => {
       await db.runAsync(`UPDATE baskets SET ${columns[field]} = ? WHERE id = ?`, value, id);
-      return {
-        ...stateRef.current,
-        baskets: stateRef.current.baskets.map((basket) =>
-          basket.id === id ? { ...basket, [field]: value } : basket
-        ),
-      };
+      return stateRef.current;
     });
   };
 
