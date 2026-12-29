@@ -1,4 +1,7 @@
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { useSQLiteContext } from 'expo-sqlite';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+
+export type SizeCategory = 'food' | 'clothing';
 
 export type BasketItem = {
   id: number;
@@ -7,6 +10,7 @@ export type BasketItem = {
   quantity: string;
   size: string;
   unit: string;
+  sizeCategory: SizeCategory;
 };
 
 export type Basket = {
@@ -17,24 +21,40 @@ export type Basket = {
   quantity: string;
   size: string;
   unit: string;
+  sizeCategory: SizeCategory;
   items: BasketItem[];
 };
 
 type BasketState = {
   baskets: Basket[];
-  nextBasketId: number;
-  nextItemId: number;
+};
+
+type BasketRow = {
+  id: number;
+  sort_order: number;
+  product: string;
+  price: string;
+  quantity: string;
+  size: string;
+  unit: string;
+  size_category: string;
+};
+
+type BasketItemRow = BasketRow & {
+  basket_id: number;
 };
 
 type BasketContextValue = {
   baskets: Basket[];
+  isReady: boolean;
+  storageError: string | null;
   addBasket: () => void;
   toggleBasket: (id: number) => void;
   removeBasket: (id: number) => void;
   moveBasket: (id: number, targetIndex: number) => void;
   updateBasket: (
     id: number,
-    field: 'product' | 'price' | 'quantity' | 'size' | 'unit',
+    field: 'product' | 'price' | 'quantity' | 'size' | 'unit' | 'sizeCategory',
     value: string
   ) => void;
   addItem: (id: number) => void;
@@ -42,129 +62,277 @@ type BasketContextValue = {
 };
 
 const BasketContext = createContext<BasketContextValue | null>(null);
+const EMPTY_STATE: BasketState = { baskets: [] };
+
+function toSizeCategory(value: string): SizeCategory {
+  return value === 'clothing' ? 'clothing' : 'food';
+}
+
+function getErrorMessage(error: unknown) {
+  return error instanceof Error ? error.message : String(error);
+}
 
 export function BasketProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<BasketState>({
-    baskets: [],
-    nextBasketId: 1,
-    nextItemId: 1,
-  });
+  const db = useSQLiteContext();
+  const [state, setState] = useState<BasketState>(EMPTY_STATE);
+  const [isReady, setIsReady] = useState(false);
+  const [storageError, setStorageError] = useState<string | null>(null);
+  const stateRef = useRef<BasketState>(EMPTY_STATE);
+  const writeQueueRef = useRef<Promise<void>>(Promise.resolve());
+
+  useEffect(() => {
+    let active = true;
+
+    const loadBaskets = async () => {
+      const basketRows = await db.getAllAsync<BasketRow>(
+        'SELECT id, sort_order, product, price, quantity, size, unit, size_category FROM baskets ORDER BY sort_order, id'
+      );
+      const itemRows = await db.getAllAsync<BasketItemRow>(
+        'SELECT id, basket_id, sort_order, product, price, quantity, size, unit, size_category FROM basket_items ORDER BY basket_id, sort_order, id'
+      );
+      const itemsByBasketId = new Map<number, BasketItem[]>();
+
+      itemRows.forEach((row) => {
+        const items = itemsByBasketId.get(row.basket_id) ?? [];
+        items.push({
+          id: row.id,
+          product: row.product,
+          price: row.price,
+          quantity: row.quantity,
+          size: row.size,
+          unit: row.unit,
+          sizeCategory: toSizeCategory(row.size_category),
+        });
+        itemsByBasketId.set(row.basket_id, items);
+      });
+
+      const loadedState: BasketState = {
+        baskets: basketRows.map((row) => ({
+          id: row.id,
+          expanded: false,
+          product: row.product,
+          price: row.price,
+          quantity: row.quantity,
+          size: row.size,
+          unit: row.unit,
+          sizeCategory: toSizeCategory(row.size_category),
+          items: itemsByBasketId.get(row.id) ?? [],
+        })),
+      };
+
+      if (active) {
+        stateRef.current = loadedState;
+        setState(loadedState);
+        setStorageError(null);
+        setIsReady(true);
+      }
+    };
+
+    void loadBaskets().catch((error: unknown) => {
+      if (active) setStorageError(`Could not load saved baskets: ${getErrorMessage(error)}`);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [db]);
+
+  const enqueueWrite = (operation: () => Promise<BasketState>) => {
+    if (!isReady) return;
+
+    const queuedWrite = writeQueueRef.current.then(async () => {
+      const nextState = await operation();
+      stateRef.current = nextState;
+      setState(nextState);
+      setStorageError(null);
+    });
+
+    writeQueueRef.current = queuedWrite.catch((error: unknown) => {
+      setStorageError(`Could not save your changes: ${getErrorMessage(error)}`);
+    });
+  };
 
   const addBasket = () => {
-    setState((current) => {
-      const id = current.nextBasketId;
-      return {
-        ...current,
-        baskets: [
-          ...current.baskets,
-          {
-            id,
-            expanded: false,
-            product: '',
-            price: '',
-            quantity: '',
-            size: '',
-            unit: 'ml',
-            items: [],
-          },
-        ],
-        nextBasketId: id + 1,
-      };
-    });
-  };
-
-  const toggleBasket = (id: number) => {
-    setState((current) => ({
-      ...current,
-      baskets: current.baskets.map((basket) =>
-        basket.id === id ? { ...basket, expanded: !basket.expanded } : basket
-      ),
-    }));
-  };
-
-  const removeBasket = (id: number) => {
-    setState((current) => ({
-      ...current,
-      baskets: current.baskets.filter((basket) => basket.id !== id),
-    }));
-  };
-
-  const moveBasket = (id: number, targetIndex: number) => {
-    setState((current) => {
-      const sourceIndex = current.baskets.findIndex((basket) => basket.id === id);
-      if (sourceIndex < 0) return current;
-      const baskets = [...current.baskets];
-      const [moved] = baskets.splice(sourceIndex, 1);
-      baskets.splice(targetIndex, 0, moved);
-      return { ...current, baskets };
-    });
-  };
-
-  const updateBasket = (
-    id: number,
-    field: 'product' | 'price' | 'quantity' | 'size' | 'unit',
-    value: string
-  ) => {
-    setState((current) => ({
-      ...current,
-      baskets: current.baskets.map((basket) =>
-        basket.id === id ? { ...basket, [field]: value } : basket
-      ),
-    }));
-  };
-
-  const addItem = (id: number) => {
-    setState((current) => {
-      const basketIndex = current.baskets.findIndex(
-        (basket) => basket.id === id && basket.product.trim()
+    enqueueWrite(async () => {
+      const current = stateRef.current;
+      const result = await db.runAsync(
+        'INSERT INTO baskets (sort_order, unit, size_category) VALUES (?, ?, ?)',
+        current.baskets.length,
+        'ml',
+        'food'
       );
-      if (basketIndex < 0) return current;
-
-      const basket = current.baskets[basketIndex];
-      const baskets = [...current.baskets];
-      baskets[basketIndex] = {
-        ...basket,
-        items: [
-          ...basket.items,
-          {
-            id: current.nextItemId,
-            product: basket.product.trim(),
-            price: basket.price.trim(),
-            quantity: basket.quantity.trim(),
-            size: basket.size.trim(),
-            unit: basket.unit,
-          },
-        ],
+      const basket: Basket = {
+        id: result.lastInsertRowId,
+        expanded: false,
         product: '',
         price: '',
         quantity: '',
         size: '',
         unit: 'ml',
+        sizeCategory: 'food',
+        items: [],
+      };
+
+      return { ...stateRef.current, baskets: [...stateRef.current.baskets, basket] };
+    });
+  };
+
+  const toggleBasket = (id: number) => {
+    if (!isReady) return;
+    const nextState: BasketState = {
+      ...stateRef.current,
+      baskets: stateRef.current.baskets.map((basket) =>
+        basket.id === id ? { ...basket, expanded: !basket.expanded } : basket
+      ),
+    };
+    stateRef.current = nextState;
+    setState(nextState);
+  };
+
+  const removeBasket = (id: number) => {
+    enqueueWrite(async () => {
+      const current = stateRef.current;
+      const baskets = current.baskets.filter((basket) => basket.id !== id);
+      await db.withTransactionAsync(async () => {
+        await db.runAsync('DELETE FROM baskets WHERE id = ?', id);
+        for (let index = 0; index < baskets.length; index += 1) {
+          await db.runAsync('UPDATE baskets SET sort_order = ? WHERE id = ?', index, baskets[index].id);
+        }
+      });
+      return { ...stateRef.current, baskets };
+    });
+  };
+
+  const moveBasket = (id: number, targetIndex: number) => {
+    enqueueWrite(async () => {
+      const current = stateRef.current;
+      const sourceIndex = current.baskets.findIndex((basket) => basket.id === id);
+      if (sourceIndex < 0) return current;
+
+      const baskets = [...current.baskets];
+      const [moved] = baskets.splice(sourceIndex, 1);
+      const destination = Math.max(0, Math.min(baskets.length, targetIndex));
+      baskets.splice(destination, 0, moved);
+      await db.withTransactionAsync(async () => {
+        for (let index = 0; index < baskets.length; index += 1) {
+          await db.runAsync('UPDATE baskets SET sort_order = ? WHERE id = ?', index, baskets[index].id);
+        }
+      });
+      return { ...stateRef.current, baskets };
+    });
+  };
+
+  const updateBasket: BasketContextValue['updateBasket'] = (id, field, value) => {
+    const columns = {
+      product: 'product',
+      price: 'price',
+      quantity: 'quantity',
+      size: 'size',
+      unit: 'unit',
+      sizeCategory: 'size_category',
+    } as const;
+
+    enqueueWrite(async () => {
+      await db.runAsync(`UPDATE baskets SET ${columns[field]} = ? WHERE id = ?`, value, id);
+      return {
+        ...stateRef.current,
+        baskets: stateRef.current.baskets.map((basket) =>
+          basket.id === id ? { ...basket, [field]: value } : basket
+        ),
+      };
+    });
+  };
+
+  const addItem = (id: number) => {
+    enqueueWrite(async () => {
+      const current = stateRef.current;
+      const basket = current.baskets.find((item) => item.id === id);
+      if (!basket?.product.trim()) return current;
+
+      let itemId = 0;
+      await db.withTransactionAsync(async () => {
+        const result = await db.runAsync(
+          'INSERT INTO basket_items (basket_id, sort_order, product, price, quantity, size, unit, size_category) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          basket.id,
+          basket.items.length,
+          basket.product.trim(),
+          basket.price.trim(),
+          basket.quantity,
+          basket.size.trim(),
+          basket.unit,
+          basket.sizeCategory
+        );
+        itemId = result.lastInsertRowId;
+        await db.runAsync(
+          "UPDATE baskets SET product = '', price = '', quantity = '', size = '', unit = 'ml', size_category = 'food' WHERE id = ?",
+          id
+        );
+      });
+
+      const item: BasketItem = {
+        id: itemId,
+        product: basket.product.trim(),
+        price: basket.price.trim(),
+        quantity: basket.quantity,
+        size: basket.size.trim(),
+        unit: basket.unit,
+        sizeCategory: basket.sizeCategory,
       };
 
       return {
-        ...current,
-        baskets,
-        nextItemId: current.nextItemId + 1,
+        ...stateRef.current,
+        baskets: stateRef.current.baskets.map((currentBasket) =>
+          currentBasket.id === id
+            ? {
+                ...currentBasket,
+                items: [...currentBasket.items, item],
+                product: '',
+                price: '',
+                quantity: '',
+                size: '',
+                unit: 'ml',
+                sizeCategory: 'food',
+              }
+            : currentBasket
+        ),
       };
     });
   };
 
   const removeItem = (basketId: number, itemId: number) => {
-    setState((current) => ({
-      ...current,
-      baskets: current.baskets.map((basket) =>
-        basket.id === basketId
-          ? { ...basket, items: basket.items.filter((item) => item.id !== itemId) }
-          : basket
-      ),
-    }));
+    enqueueWrite(async () => {
+      const current = stateRef.current;
+      const basket = current.baskets.find((item) => item.id === basketId);
+      if (!basket) return current;
+      const items = basket.items.filter((item) => item.id !== itemId);
+
+      await db.withTransactionAsync(async () => {
+        await db.runAsync('DELETE FROM basket_items WHERE id = ? AND basket_id = ?', itemId, basketId);
+        for (let index = 0; index < items.length; index += 1) {
+          await db.runAsync(
+            'UPDATE basket_items SET sort_order = ? WHERE id = ? AND basket_id = ?',
+            index,
+            items[index].id,
+            basketId
+          );
+        }
+      });
+
+      return {
+        ...stateRef.current,
+        baskets: stateRef.current.baskets.map((currentBasket) =>
+          currentBasket.id === basketId ? { ...currentBasket, items } : currentBasket
+        ),
+      };
+    });
   };
 
   return (
     <BasketContext.Provider
       value={{
         baskets: state.baskets,
+        isReady,
+        storageError,
         addBasket,
         toggleBasket,
         removeBasket,

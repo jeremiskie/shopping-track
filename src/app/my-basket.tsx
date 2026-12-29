@@ -19,7 +19,7 @@ function formatPeso(amount: number) {
 }
 
 export default function MyBasketScreen() {
-  const { baskets } = useBaskets();
+  const { baskets, isReady, storageError } = useBaskets();
   const [expandedBasketIds, setExpandedBasketIds] = useState<Set<number>>(() => new Set());
 
   const toggleBasket = (id: number) => {
@@ -39,7 +39,13 @@ export default function MyBasketScreen() {
           <Text style={styles.subtitle}>Tap a basket to see its products</Text>
         </View>
 
-        {baskets.length === 0 ? (
+        {!isReady ? (
+          <Text style={storageError ? styles.storageError : styles.emptyText}>
+            {storageError ?? 'Loading saved baskets...'}
+          </Text>
+        ) : storageError ? (
+          <Text style={styles.storageError}>{storageError}</Text>
+        ) : baskets.length === 0 ? (
           <View style={styles.emptyState}>
             <Text style={styles.emptyIcon}>🛒</Text>
             <Text style={styles.emptyText}>No baskets created yet</Text>
@@ -89,7 +95,11 @@ export default function MyBasketScreen() {
                                 <Text style={styles.productName}>{item.product}</Text>
                                 <Text style={styles.productMeta}>
                                   Qty {quantity}
-                                  {item.size ? ` · ${item.size} ${item.unit}` : ''}
+                                  {item.size
+                                    ? item.sizeCategory === 'clothing'
+                                      ? ` · Size ${item.size}`
+                                      : ` · ${item.size} ${item.unit}`
+                                    : ''}
                                   {item.price ? ` · ${formatPeso(unitPrice)} each` : ''}
                                 </Text>
                               </View>
@@ -156,6 +166,11 @@ const styles = StyleSheet.create({
     color: '#668075',
     fontSize: 16,
     marginTop: 12,
+  },
+  storageError: {
+    color: '#B42318',
+    fontSize: 14,
+    textAlign: 'center',
   },
   list: {
     gap: 12,

@@ -22,7 +22,11 @@ type BasketCardProps = {
   onToggle: (id: number) => void;
   onRemove: (id: number) => void;
   onMove: (id: number, targetIndex: number) => void;
-  onUpdate: (id: number, field: 'product' | 'price' | 'quantity' | 'size' | 'unit', value: string) => void;
+  onUpdate: (
+    id: number,
+    field: 'product' | 'price' | 'quantity' | 'size' | 'unit' | 'sizeCategory',
+    value: string
+  ) => void;
   onAddItem: (id: number) => void;
   onRemoveItem: (basketId: number, itemId: number) => void;
 };
@@ -143,21 +147,77 @@ function BasketCard({
               </Text>
             </Pressable>
             {sizeVisible && (
-              <View style={[styles.fieldRow, styles.sizeRow]}>
-                <TextInput
-                  value={basket.size}
-                  onChangeText={(value) => onUpdate(basket.id, 'size', value)}
-                  placeholder="Size"
-                  placeholderTextColor="#75877E"
-                  selectionColor="#2E7D50"
-                  keyboardType="decimal-pad"
-                  style={[styles.input, styles.sizeInput]}
-                />
-                <View style={styles.unitChoices}>
-                  {['ml', 'pcs', 'kg', 'L', 'other'].map((unit) => (
+              <View style={styles.optionalSizeContainer}>
+                {basket.unit === 'other' && (
+                  <View style={styles.categoryChoices}>
+                    {(['food', 'clothing'] as const).map((category) => (
+                      <Pressable
+                        key={category}
+                        onPress={() => {
+                          onUpdate(basket.id, 'sizeCategory', category);
+                          onUpdate(basket.id, 'size', '');
+                          if (category === 'food') onUpdate(basket.id, 'unit', 'ml');
+                        }}
+                        style={[
+                          styles.categoryButton,
+                          basket.sizeCategory === category && styles.unitButtonSelected,
+                        ]}>
+                        <Text
+                          style={[
+                            styles.unitButtonText,
+                            basket.sizeCategory === category && styles.unitButtonTextSelected,
+                          ]}>
+                          {category === 'food' ? 'Food' : 'Clothing'}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                )}
+
+                {basket.sizeCategory === 'clothing' ? (
+                  <View style={styles.clothingSizes}>
+                    {['XS', 'S', 'M', 'L', 'XL', 'XXL'].map((size) => (
+                      <Pressable
+                        key={size}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: basket.size === size }}
+                        onPress={() => onUpdate(basket.id, 'size', size)}
+                        style={[
+                          styles.unitButton,
+                          basket.size === size && styles.unitButtonSelected,
+                        ]}>
+                        <Text
+                          style={[
+                            styles.unitButtonText,
+                            basket.size === size && styles.unitButtonTextSelected,
+                          ]}>
+                          {size}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                ) : (
+                  <>
+                    <TextInput
+                      value={basket.size}
+                      onChangeText={(value) => onUpdate(basket.id, 'size', value)}
+                      placeholder="Size"
+                      placeholderTextColor="#75877E"
+                      selectionColor="#2E7D50"
+                      keyboardType="decimal-pad"
+                      style={[styles.input, styles.sizeInput]}
+                    />
+                    <View style={styles.unitChoices}>
+                      {['ml', 'pcs', 'kg', 'L', 'other'].map((unit) => (
                     <Pressable
                       key={unit}
-                      onPress={() => onUpdate(basket.id, 'unit', unit)}
+                      onPress={() => {
+                        onUpdate(basket.id, 'unit', unit);
+                        if (unit !== 'other' && basket.sizeCategory !== 'food') {
+                          onUpdate(basket.id, 'sizeCategory', 'food');
+                          onUpdate(basket.id, 'size', '');
+                        }
+                      }}
                       style={[
                         styles.unitButton,
                         basket.unit === unit && styles.unitButtonSelected,
@@ -170,8 +230,10 @@ function BasketCard({
                         {unit}
                       </Text>
                     </Pressable>
-                  ))}
-                </View>
+                      ))}
+                    </View>
+                  </>
+                )}
               </View>
             )}
           </View>
@@ -187,7 +249,12 @@ function BasketCard({
               <View style={styles.itemTextContainer}>
                 <Text style={styles.itemName}>{item.product}</Text>
                 <Text style={styles.itemMeta}>
-                  {item.quantity || '1'} ×{item.size ? ` ${item.size} ${item.unit}` : ''}
+                  {item.quantity || '1'} ×
+                  {item.size
+                    ? item.sizeCategory === 'clothing'
+                      ? ` Size ${item.size}`
+                      : ` ${item.size} ${item.unit}`
+                    : ''}
                   {item.price ? ` · ₱${item.price}` : ''}
                 </Text>
               </View>
@@ -216,6 +283,8 @@ export default function HomeScreen() {
     updateBasket,
     addItem,
     removeItem,
+    isReady,
+    storageError,
   } = useBaskets();
 
   return (
@@ -234,10 +303,23 @@ export default function HomeScreen() {
           </View>
 
           <View style={styles.mainContent}>
+            {!isReady && (
+              <Text style={styles.storageStatus}>
+                {storageError ?? 'Loading saved baskets...'}
+              </Text>
+            )}
+            {isReady && storageError && (
+              <Text style={styles.storageError}>{storageError}</Text>
+            )}
             <Pressable
               accessibilityRole="button"
+              disabled={!isReady}
               onPress={addBasket}
-              style={({ pressed }) => [styles.addButton, pressed && styles.addButtonPressed]}>
+              style={({ pressed }) => [
+                styles.addButton,
+                pressed && styles.addButtonPressed,
+                !isReady && styles.disabledButton,
+              ]}>
               <Text style={styles.addButtonText}>Basket</Text>
             </Pressable>
 
@@ -298,6 +380,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 56,
   },
+  storageStatus: {
+    color: '#668075',
+    fontSize: 14,
+    marginBottom: 16,
+  },
+  storageError: {
+    color: '#B42318',
+    fontSize: 14,
+    marginBottom: 16,
+    textAlign: 'center',
+  },
   addButton: {
     backgroundColor: '#2E7D50',
     borderRadius: 16,
@@ -307,6 +400,9 @@ const styles = StyleSheet.create({
   addButtonPressed: {
     opacity: 0.75,
     transform: [{ scale: 0.98 }],
+  },
+  disabledButton: {
+    opacity: 0.6,
   },
   addButtonText: {
     color: '#FFFFFF',
@@ -441,8 +537,25 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
   },
-  sizeRow: {
-    marginTop: 4,
+  optionalSizeContainer: {
+    gap: 8,
+    paddingBottom: 4,
+  },
+  categoryChoices: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  categoryButton: {
+    borderColor: '#CAD8D0',
+    borderRadius: 8,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  clothingSizes: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
   },
   sizeInput: {
     width: 92,
